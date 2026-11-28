@@ -4,6 +4,7 @@ import '../api/api_client.dart';
 import '../api/api_config.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
+import '../utils/validators.dart';
 import '../widgets/common.dart';
 import 'shell.dart';
 
@@ -27,6 +28,8 @@ class _AuthScreenState extends State<AuthScreen> {
   final _pass2 = TextEditingController();
   bool _hide = true;
   bool _loading = false;
+  /// Último error de inicio de sesión o registro (p. ej. contraseña incorrecta).
+  String? _error;
   bool _terms = true;
 
   bool get _register => widget.register;
@@ -39,21 +42,6 @@ class _AuthScreenState extends State<AuthScreen> {
     super.dispose();
   }
 
-  String? _validateEmail(String? v) {
-    final t = (v ?? '').trim();
-    if (t.isEmpty) return 'Escribe tu correo electrónico';
-    if (t.length > 120) return 'Máximo 120 caracteres';
-    if (!RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(t)) return 'Correo no válido';
-    return null;
-  }
-
-  String? _validatePass(String? v) {
-    if ((v ?? '').trim().isEmpty) return 'Escribe tu contraseña';
-    if (v!.length < 8) return 'Mínimo 8 caracteres';
-    if (v.length > 72) return 'Máximo 72 caracteres';
-    return null;
-  }
-
   Future<void> _submit() async {
     FocusScope.of(context).unfocus();
     if (!_form.currentState!.validate()) return;
@@ -61,7 +49,7 @@ class _AuthScreenState extends State<AuthScreen> {
       toast(context, 'Acepta el aviso de privacidad para continuar', icon: Icons.info_rounded);
       return;
     }
-    setState(() => _loading = true);
+    setState(() { _loading = true; _error = null; });
     final app = AppScope.read(context);
     try {
       if (_register) {
@@ -79,7 +67,7 @@ class _AuthScreenState extends State<AuthScreen> {
       if (e.isNetwork) {
         _offerDemo(e.message);
       } else {
-        toast(context, e.message, icon: Icons.error_outline_rounded);
+        setState(() => _error = e.statusCode == 401 ? 'Correo o contraseña incorrectos. Revisa tus datos e inténtalo de nuevo.' : e.message);
       }
     }
   }
@@ -142,6 +130,7 @@ class _AuthScreenState extends State<AuthScreen> {
               gap(10),
               Wrap(spacing: 8, runSpacing: 8, children: [
                 ActionChip(label: const Text('Esta PC'), onPressed: () => ctrl.text = ApiConfig.platformDefault),
+                ActionChip(label: const Text('AWS'), onPressed: () => ctrl.text = ApiConfig.aws),
                 ActionChip(label: const Text('Render'), onPressed: () => ctrl.text = ApiConfig.production),
               ]),
               if (status != null) ...[
@@ -288,7 +277,7 @@ class _AuthScreenState extends State<AuthScreen> {
                 autocorrect: false,
                 inputFormatters: [LengthLimitingTextInputFormatter(120), FilteringTextInputFormatter.deny(RegExp(r'\s'))],
                 decoration: _dec('Correo electrónico', Icons.mail_outline_rounded),
-                validator: _validateEmail,
+                validator: Validators.email,
               ),
               gap(),
               TextFormField(
@@ -299,7 +288,7 @@ class _AuthScreenState extends State<AuthScreen> {
                 inputFormatters: [LengthLimitingTextInputFormatter(72)],
                 textInputAction: _register ? TextInputAction.next : TextInputAction.done,
                 decoration: _dec('Contraseña', Icons.lock_outline_rounded, suffix: eye),
-                validator: _validatePass,
+                validator: Validators.password,
                 onFieldSubmitted: (_) => _register ? null : _submit(),
               ),
               if (_register) ...[
@@ -330,6 +319,19 @@ class _AuthScreenState extends State<AuthScreen> {
                   alignment: Alignment.centerRight,
                   child: TextButton(onPressed: _forgot, child: const Text('¿Olvidaste tu contraseña?', style: TextStyle(color: FP.muted))),
                 ),
+              if (_error != null) ...[
+                gap(8),
+                Container(
+                  key: const Key('auth-error'),
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  decoration: BoxDecoration(color: FP.redSoft, borderRadius: BorderRadius.circular(12), border: Border.all(color: FP.red.withValues(alpha: .35))),
+                  child: Row(children: [
+                    const Icon(Icons.error_outline_rounded, color: FP.redDark, size: 20),
+                    hgap(10),
+                    Expanded(child: Text(_error!, style: T.small.copyWith(color: FP.redDark, fontWeight: FontWeight.w700))),
+                  ]),
+                ),
+              ],
               gap(14),
               FilledButton(
                 onPressed: _loading ? null : _submit,
@@ -375,11 +377,7 @@ class _PasswordStrength extends StatelessWidget {
         valueListenable: controller,
         builder: (_, v, __) {
           final p = v.text;
-          var score = 0;
-          if (p.length >= 8) score++;
-          if (RegExp(r'[A-Z]').hasMatch(p)) score++;
-          if (RegExp(r'[0-9]').hasMatch(p)) score++;
-          if (RegExp(r'[^A-Za-z0-9]').hasMatch(p)) score++;
+          final score = Validators.passwordScore(p);
           const labels = ['Muy débil', 'Débil', 'Aceptable', 'Buena', 'Fuerte'];
           final colors = [FP.track, FP.redDark, FP.amber, FP.green, FP.green];
           return Row(children: [

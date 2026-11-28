@@ -8,8 +8,10 @@ import '../api/api_config.dart';
 import '../api/fitpulse_api.dart';
 import '../data/models.dart';
 import '../data/repository.dart';
+import '../services/home_widget_service.dart';
 import '../services/local_store.dart';
 import '../utils/format.dart';
+import '../utils/perf_log.dart';
 import '../wearable/wearable_service.dart';
 
 /// Estado global de la app.
@@ -157,6 +159,7 @@ class AppState extends ChangeNotifier {
   }
 
   void _clear() {
+    unawaited(HomeWidgetService.clear());
     signedIn = false;
     _repo = _apiRepo;
     user = UserProfile.empty();
@@ -180,7 +183,9 @@ class AppState extends ChangeNotifier {
   // ───────── Carga de datos ─────────
 
   /// Descarga todo lo necesario para las pantallas principales.
-  Future<void> refreshAll() async {
+  Future<void> refreshAll() => PerfLog.op('cargar_todo', _refreshAll);
+
+  Future<void> _refreshAll() async {
     loading = true;
     loadError = null;
     notifyListeners();
@@ -205,8 +210,19 @@ class AppState extends ChangeNotifier {
     } finally {
       loading = false;
       notifyListeners();
+      unawaited(updateHomeWidget());
     }
   }
+
+  /// Manda el resumen del día al widget de la pantalla de inicio (Android).
+  Future<void> updateHomeWidget() => HomeWidgetService.update(
+        name: user.firstName,
+        steps: todaySteps,
+        stepGoal: user.dailyStepGoal,
+        calories: todayCalories,
+        heartRate: heartRate,
+        lastSession: lastSession == null ? null : '${lastSession!.type.label} · ${Fmt.duration(lastSession!.duration)}',
+      );
 
   Future<void> _refresh({bool goals = false, bool sessions = false, bool summary = false, bool devices = false, bool notices = true}) async {
     try {
@@ -264,11 +280,17 @@ class AppState extends ChangeNotifier {
     );
   }
 
-  Future<Session> addSession(Session s) async {
-    final saved = await _repo.createSession(s);
+  /// [idempotencyKey]: la misma en cada intento de guardar esta sesión, para que un reintento
+  /// (automático o porque el usuario volvió a presionar Guardar) no la registre dos veces.
+  Future<Session> addSession(Session s, {String? idempotencyKey}) =>
+      PerfLog.op('registrar_sesion', () => _addSession(s, idempotencyKey));
+
+  Future<Session> _addSession(Session s, String? idempotencyKey) async {
+    final saved = await _repo.createSession(s, idempotencyKey: idempotencyKey);
     sessions.insert(0, saved);
     notifyListeners();
     await _refresh(goals: true, summary: true);
+    unawaited(updateHomeWidget());
     return saved;
   }
 

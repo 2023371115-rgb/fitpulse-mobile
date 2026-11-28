@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
+import '../utils/perf_log.dart';
 import '../widgets/common.dart';
 import 'activity_screen.dart';
 import 'auth_screen.dart';
@@ -19,7 +20,10 @@ class _ShellState extends State<Shell> {
   int _index = 0;
   AppState? _app;
 
-  void _go(int i) => setState(() => _index = i);
+  void _go(int i) {
+    PerfLog.event('pestaña $_index→$i');
+    setState(() => _index = i);
+  }
 
   @override
   void didChangeDependencies() {
@@ -46,11 +50,17 @@ class _ShellState extends State<Shell> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      // IndexedStack conserva las 4 pestañas vivas (no se pierde el estado al cambiar), pero sus
+      // animaciones seguían corriendo aunque no se vieran. TickerMode las pausa fuera de pantalla
+      // (Práctica 12: la app redibujaba ~46 cuadros/s sin parar y usaba ~61 % de un núcleo).
       body: IndexedStack(index: _index, children: [
-        HomeScreen(onStartActivity: () => _go(1), onOpenGoals: () => _go(2)),
-        const ActivityScreen(),
-        const GoalsScreen(),
-        const ProfileScreen(),
+        for (final (i, tab) in [
+          HomeScreen(onStartActivity: () => _go(1), onOpenGoals: () => _go(2)),
+          const ActivityScreen(),
+          const GoalsScreen(),
+          const ProfileScreen(),
+        ].indexed)
+          TickerMode(enabled: i == _index, child: tab),
       ]),
       bottomNavigationBar: DecoratedBox(
         decoration: const BoxDecoration(border: Border(top: BorderSide(color: FP.border))),

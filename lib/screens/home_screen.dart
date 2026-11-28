@@ -7,6 +7,7 @@ import '../widgets/common.dart';
 import 'devices_screen.dart';
 import 'metrics_screen.dart';
 import 'notifications_screen.dart';
+import 'search_screen.dart';
 import 'sessions_screen.dart';
 
 /// Figura 3: Página principal ("Tu día").
@@ -40,6 +41,14 @@ class HomeScreen extends StatelessWidget {
                 const Text('Tu día', style: T.h1),
               ]),
             ),
+            FpCard(
+              color: FP.mint,
+              padding: const EdgeInsets.all(11),
+              radius: 14,
+              onTap: () => push(context, SearchScreen(onOpenActivity: onStartActivity, onOpenGoals: onOpenGoals)),
+              child: const Icon(Icons.search_rounded, color: FP.ink, size: 24),
+            ),
+            hgap(10),
             _BellButton(count: app.unreadCount, onTap: () => push(context, const NotificationsScreen())),
           ]),
           gap(4),
@@ -107,7 +116,11 @@ class HomeScreen extends StatelessWidget {
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Row(children: [
                       const Expanded(child: Text('Ritmo cardíaco', style: T.muted)),
-                      if (hr != null) BeatingHeart(bpm: hr, size: 18) else const Icon(Icons.favorite_border_rounded, color: FP.subtle, size: 18),
+                      // Solo late con lecturas de hoy (dato "en vivo"); con el último valor histórico el
+                      // corazón queda fijo y la pantalla deja de redibujarse 60 veces por segundo.
+                      if (hr != null && app.summary.hrToday.isNotEmpty) BeatingHeart(bpm: hr, size: 18)
+                      else if (hr != null) const Icon(Icons.favorite_rounded, color: FP.red, size: 18)
+                      else const Icon(Icons.favorite_border_rounded, color: FP.subtle, size: 18),
                     ]),
                     gap(6),
                     _BigValue(value: hr == null ? '--' : '$hr', unit: 'bpm', color: FP.red),
