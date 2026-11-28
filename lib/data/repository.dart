@@ -403,7 +403,7 @@ class DemoRepository implements FitPulseRepository {
   @override
   Future<void> sendReading(Device device, WearableReading r) async {
     _steps += r.steps;
-    _hr = r.heartRate;
+    _hr = r.heartRate ?? _hr;
     for (final g in _goals.where((g) => g.type == GoalType.steps && g.period == GoalPeriod.daily)) {
       g.current = _steps.toDouble();
     }

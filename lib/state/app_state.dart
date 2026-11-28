@@ -10,8 +10,10 @@ import '../data/models.dart';
 import '../data/repository.dart';
 import '../services/home_widget_service.dart';
 import '../services/local_store.dart';
+import '../services/system_notifier.dart';
 import '../utils/format.dart';
 import '../utils/perf_log.dart';
+import '../wearable/phone_sensors.dart';
 import '../wearable/wearable_service.dart';
 
 /// Estado global de la app.
@@ -22,7 +24,7 @@ import '../wearable/wearable_service.dart';
 /// para mostrar.
 class AppState extends ChangeNotifier {
   AppState({required this.store, FitPulseApi? api, FitPulseRepository? demo, WearableService? wearable})
-      : wearable = wearable ?? SimulatedWearableService() {
+      : wearable = wearable ?? PhoneSensorWearableService() {
     this.api = api ?? FitPulseApi(ApiClient(baseUrl: store.apiUrl ?? ApiConfig.platformDefault));
     this.api.client.onUnauthorized = _sessionExpired;
     _apiRepo = ApiRepository(this.api, store);
@@ -160,6 +162,8 @@ class AppState extends ChangeNotifier {
 
   void _clear() {
     unawaited(HomeWidgetService.clear());
+    _seenNotices.clear();
+    _noticesPrimed = false;
     signedIn = false;
     _repo = _apiRepo;
     user = UserProfile.empty();
@@ -204,6 +208,7 @@ class AppState extends ChangeNotifier {
       final n = results[4] as NoticeList;
       notices = n.items;
       unreadCount = n.unread;
+      _pushSystemNotices(n.items);
       _monthCache = null;
     } on ApiException catch (e) {
       loadError = e.message;
@@ -237,6 +242,7 @@ class AppState extends ChangeNotifier {
         final n = await _repo.notifications();
         this.notices = n.items;
         unreadCount = n.unread;
+        _pushSystemNotices(n.items);
       }
     } on ApiException catch (e) {
       loadError = e.message;
@@ -245,6 +251,35 @@ class AppState extends ChangeNotifier {
   }
 
   ActivitySummary? _monthCache;
+
+  // ───────── Notificaciones del sistema ─────────
+
+  final Set<String> _seenNotices = {};
+  bool _noticesPrimed = false;
+
+  /// Muestra en la barra de Android los avisos nuevos de metas cumplidas,
+  /// ritmo cardíaco alto y batería baja, según las preferencias del perfil.
+  /// La primera carga después de iniciar sesión solo marca los avisos que ya
+  /// existían, para no repetir notificaciones viejas.
+  void _pushSystemNotices(List<AppNotice> items) {
+    if (!_noticesPrimed) {
+      _seenNotices.addAll(items.map((n) => n.id));
+      _noticesPrimed = true;
+      if (!isDemo) unawaited(PhoneSensors.requestPermissions(const ['notifications']));
+      return;
+    }
+    for (final n in items) {
+      if (!_seenNotices.add(n.id) || n.read || !_wantsSystemNotice(n.kind)) continue;
+      unawaited(SystemNotifier.show(id: n.id.hashCode & 0x7fffffff, title: n.title, body: n.body));
+    }
+  }
+
+  bool _wantsSystemNotice(NoticeKind kind) => switch (kind) {
+        NoticeKind.goal => noticePrefs['Metas cumplidas'] ?? true,
+        NoticeKind.heart => noticePrefs['Ritmo cardíaco alto'] ?? true,
+        NoticeKind.battery => noticePrefs['Batería baja'] ?? true,
+        _ => false,
+      };
 
   /// Resumen de la semana (ya cargado) o del mes (se descarga al pedirlo).
   Future<ActivitySummary> summaryFor({required bool month}) async {
