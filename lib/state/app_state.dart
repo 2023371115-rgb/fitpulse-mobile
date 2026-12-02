@@ -162,8 +162,7 @@ class AppState extends ChangeNotifier {
 
   void _clear() {
     unawaited(HomeWidgetService.clear());
-    _autoSync?.cancel();
-    _autoSync = null;
+    _stopAutoSync();
     _seenNotices.clear();
     _noticesPrimed = false;
     signedIn = false;
@@ -472,13 +471,15 @@ class AppState extends ChangeNotifier {
   // ───────── Sincronización automática ─────────
 
   /// Cada cuánto se leen los sensores del teléfono mientras la app está abierta.
-  static const autoSyncEvery = Duration(minutes: 5);
+  /// También se leen en cuanto la app vuelve a primer plano.
+  static const autoSyncEvery = Duration(minutes: 2);
 
   /// Aunque no haya pasos nuevos, se manda una lectura (batería y movimiento)
   /// como mucho cada 30 minutos.
   static const autoSyncKeepAlive = Duration(minutes: 30);
 
   Timer? _autoSync;
+  AppLifecycleListener? _lifecycle;
 
   bool get autoSyncActive => _autoSync != null;
 
@@ -489,10 +490,19 @@ class AppState extends ChangeNotifier {
         devices.any((d) => d.kind == DeviceKind.phone && d.connected);
     if (want && _autoSync == null) {
       _autoSync = Timer.periodic(autoSyncEvery, (_) => unawaited(_autoSyncTick()));
+      // Al volver a abrir la app se mandan de inmediato los pasos acumulados.
+      _lifecycle = AppLifecycleListener(onResume: () => unawaited(_autoSyncTick()));
+      unawaited(_autoSyncTick());
     } else if (!want && _autoSync != null) {
-      _autoSync!.cancel();
-      _autoSync = null;
+      _stopAutoSync();
     }
+  }
+
+  void _stopAutoSync() {
+    _autoSync?.cancel();
+    _autoSync = null;
+    _lifecycle?.dispose();
+    _lifecycle = null;
   }
 
   Future<void> _autoSyncTick() async {
@@ -510,7 +520,7 @@ class AppState extends ChangeNotifier {
 
   @override
   void dispose() {
-    _autoSync?.cancel();
+    _stopAutoSync();
     super.dispose();
   }
 
