@@ -8,10 +8,11 @@ import '../data/models.dart';
 /// [steps] son los pasos nuevos desde la lectura anterior; el backend los suma
 /// a los de las sesiones para calcular los pasos del día.
 class WearableReading {
-  const WearableReading({required this.steps, required this.heartRate, required this.battery, this.spo2, this.movement});
+  const WearableReading({required this.steps, this.heartRate, required this.battery, this.spo2, this.movement});
 
   final int steps;
-  final int heartRate;
+  /// `null` cuando el dispositivo no tiene sensor de pulso (por ejemplo, un teléfono).
+  final int? heartRate;
   final int battery;
   final int? spo2;
 
@@ -21,7 +22,7 @@ class WearableReading {
   /// Cuerpo para POST /api/devices/:id/metrics/user
   Map<String, dynamic> toApi() => {
         'steps': steps,
-        'heart_rate': heartRate,
+        if (heartRate != null) 'heart_rate': heartRate,
         'battery': battery,
         if (spo2 != null) 'spo2': spo2,
         if (movement != null) 'extra': {'movement': double.parse(movement!.toStringAsFixed(2))},
@@ -30,11 +31,15 @@ class WearableReading {
 
 /// Contrato de comunicación con el wearable.
 ///
-/// La app solo depende de esta interfaz. En la Unidad 3 se agregará una
-/// implementación real (Bluetooth LE / Wear OS Data Layer) sin cambiar las
-/// pantallas:
+/// La app solo depende de esta interfaz:
 ///
 ///   Wearable → Sensores/Bluetooth → Flutter → API → MySQL
+///
+/// Implementaciones:
+/// - `PhoneSensorWearableService` (phone_sensors.dart): sensores reales del
+///   teléfono (podómetro, acelerómetro y batería). Es la que usa la app.
+/// - [SimulatedWearableService]: valores simulados para los relojes y pulseras
+///   Bluetooth de la búsqueda, el modo demo y las pruebas.
 abstract class WearableService {
   /// Busca dispositivos cercanos. Emite cada dispositivo conforme se encuentra.
   Stream<FoundDevice> scan({Duration timeout = const Duration(seconds: 4)});
@@ -49,7 +54,8 @@ abstract class WearableService {
   Stream<int> heartRate(Device device, {int base = 72});
 }
 
-/// Implementación simulada usada en esta etapa del proyecto.
+/// Implementación simulada (relojes y pulseras Bluetooth de la búsqueda,
+/// modo demo y pruebas).
 ///
 /// Genera valores realistas para probar el flujo completo
 /// (lectura → API → base de datos → métricas y notificaciones).

@@ -43,7 +43,8 @@ abstract class FitPulseRepository {
 
   Future<List<Device>> devices();
   Future<Device> registerDevice(FoundDevice found);
-  Future<void> sendReading(Device device, WearableReading reading);
+  /// [notify] en false: sincronización automática, sin aviso de "dispositivo sincronizado".
+  Future<void> sendReading(Device device, WearableReading reading, {bool notify = true});
   Future<void> setDeviceConnected(Device device, bool connected);
   Future<void> deleteDevice(String id);
 
@@ -156,7 +157,8 @@ class ApiRepository implements FitPulseRepository {
   }
 
   @override
-  Future<void> sendReading(Device device, WearableReading reading) => api.sendReading(device.id, reading.toApi());
+  Future<void> sendReading(Device device, WearableReading reading, {bool notify = true}) =>
+      api.sendReading(device.id, {...reading.toApi(), if (!notify) 'notify': false});
 
   @override
   Future<void> setDeviceConnected(Device device, bool connected) => api.setDeviceStatus(device.id, connected ? 'linked' : 'offline');
@@ -401,9 +403,9 @@ class DemoRepository implements FitPulseRepository {
   }
 
   @override
-  Future<void> sendReading(Device device, WearableReading r) async {
+  Future<void> sendReading(Device device, WearableReading r, {bool notify = true}) async {
     _steps += r.steps;
-    _hr = r.heartRate;
+    _hr = r.heartRate ?? _hr;
     for (final g in _goals.where((g) => g.type == GoalType.steps && g.period == GoalPeriod.daily)) {
       g.current = _steps.toDouble();
     }
