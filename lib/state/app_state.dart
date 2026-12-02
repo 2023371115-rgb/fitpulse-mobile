@@ -162,6 +162,8 @@ class AppState extends ChangeNotifier {
 
   void _clear() {
     unawaited(HomeWidgetService.clear());
+    _autoSync?.cancel();
+    _autoSync = null;
     _seenNotices.clear();
     _noticesPrimed = false;
     signedIn = false;
@@ -210,6 +212,7 @@ class AppState extends ChangeNotifier {
       unreadCount = n.unread;
       _pushSystemNotices(n.items);
       _monthCache = null;
+      _updateAutoSync();
     } on ApiException catch (e) {
       loadError = e.message;
     } finally {
@@ -415,13 +418,18 @@ class AppState extends ChangeNotifier {
 
   /// Lee los sensores del wearable y envía la lectura a la API.
   /// Devuelve los pasos nuevos recibidos.
-  Future<int> syncDevice(Device d) async {
+  ///
+  /// [automatic]: la manda la sincronización automática; no crea el aviso de
+  /// "dispositivo sincronizado" y, con [skipIfNoSteps], no envía nada si no hubo
+  /// pasos nuevos (así no se guardan lecturas vacías cada pocos minutos).
+  Future<int> syncDevice(Device d, {bool automatic = false, bool skipIfNoSteps = false}) async {
     if (d.syncing) return 0;
     d.syncing = true;
     notifyListeners();
     try {
       final reading = await wearable.read(d);
-      await _repo.sendReading(d, reading);
+      if (skipIfNoSteps && reading.steps == 0) return 0;
+      await _repo.sendReading(d, reading, notify: !automatic);
       d
         ..battery = reading.battery
         ..connected = true
@@ -439,6 +447,7 @@ class AppState extends ChangeNotifier {
     await _repo.setDeviceConnected(d, next);
     d.connected = next;
     notifyListeners();
+    _updateAutoSync();
   }
 
   /// Vincula un dispositivo encontrado por Bluetooth y envía su primera lectura.
@@ -450,12 +459,59 @@ class AppState extends ChangeNotifier {
     final reading = await wearable.read(d);
     await _repo.sendReading(d, reading);
     await _refresh(devices: true, summary: true);
+    _updateAutoSync();
   }
 
   Future<void> removeDevice(String id) async {
     await _repo.deleteDevice(id);
     devices.removeWhere((d) => d.id == id);
     notifyListeners();
+    _updateAutoSync();
+  }
+
+  // ───────── Sincronización automática ─────────
+
+  /// Cada cuánto se leen los sensores del teléfono mientras la app está abierta.
+  static const autoSyncEvery = Duration(minutes: 5);
+
+  /// Aunque no haya pasos nuevos, se manda una lectura (batería y movimiento)
+  /// como mucho cada 30 minutos.
+  static const autoSyncKeepAlive = Duration(minutes: 30);
+
+  Timer? _autoSync;
+
+  bool get autoSyncActive => _autoSync != null;
+
+  void _updateAutoSync() {
+    final want = signedIn &&
+        !isDemo &&
+        PhoneSensors.supported &&
+        devices.any((d) => d.kind == DeviceKind.phone && d.connected);
+    if (want && _autoSync == null) {
+      _autoSync = Timer.periodic(autoSyncEvery, (_) => unawaited(_autoSyncTick()));
+    } else if (!want && _autoSync != null) {
+      _autoSync!.cancel();
+      _autoSync = null;
+    }
+  }
+
+  Future<void> _autoSyncTick() async {
+    final phones = devices.where((d) => d.kind == DeviceKind.phone && d.connected && !d.syncing).toList();
+    for (final d in phones) {
+      final last = d.lastSync;
+      final stale = last == null || DateTime.now().difference(last) >= autoSyncKeepAlive;
+      try {
+        await syncDevice(d, automatic: true, skipIfNoSteps: !stale);
+      } catch (e) {
+        debugPrint('Sincronización automática fallida: $e');
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _autoSync?.cancel();
+    super.dispose();
   }
 
   // ───────── Preferencias locales ─────────
