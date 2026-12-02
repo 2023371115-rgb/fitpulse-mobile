@@ -143,6 +143,12 @@ class _DevicesScreenState extends State<DevicesScreen> {
           icon: Icons.bluetooth_searching_rounded,
           onPressed: () => showModalBottomSheet<void>(context: context, isScrollControlled: true, builder: (_) => const _ScanSheet()),
         ),
+        gap(8),
+        MintButton(
+          label: 'Vincular reloj Wear OS',
+          icon: Icons.watch_rounded,
+          onPressed: _pairWatch,
+        ),
         gap(14),
         const Row(children: [
           Icon(Icons.lock_outline_rounded, size: 16, color: FP.subtle),
@@ -151,6 +157,13 @@ class _DevicesScreenState extends State<DevicesScreen> {
         ]),
       ],
     );
+  }
+
+  /// Muestra el código que se escribe en el reloj Wear OS y espera a que el
+  /// reloj lo canjee (la lista de dispositivos se consulta cada 3 s).
+  Future<void> _pairWatch() async {
+    final linked = await showDialog<bool>(context: context, barrierDismissible: false, builder: (_) => const _WatchPairingDialog());
+    if (linked == true && mounted) toast(context, 'Reloj vinculado. Ya envía sus lecturas.', icon: Icons.watch_rounded);
   }
 
   /// Ejecuta una acción de la API y muestra el error si falla.
@@ -479,4 +492,93 @@ class _RadarPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _RadarPainter old) => old.t != t || old.active != active;
+}
+
+
+class _WatchPairingDialog extends StatefulWidget {
+  const _WatchPairingDialog();
+  @override
+  State<_WatchPairingDialog> createState() => _WatchPairingDialogState();
+}
+
+class _WatchPairingDialogState extends State<_WatchPairingDialog> {
+  WatchPairing? _pairing;
+  String? _error;
+  Timer? _poll;
+
+  @override
+  void initState() {
+    super.initState();
+    _start();
+  }
+
+  Future<void> _start() async {
+    final app = AppScope.read(context);
+    try {
+      final p = await app.watchPairing();
+      if (!mounted) return;
+      setState(() => _pairing = p);
+      _poll = Timer.periodic(const Duration(seconds: 3), (_) => _check());
+    } on ApiException catch (e) {
+      if (mounted) setState(() => _error = e.message);
+    }
+  }
+
+  Future<void> _check() async {
+    final app = AppScope.read(context);
+    final p = _pairing;
+    if (p == null) return;
+    if (DateTime.now().isAfter(p.expiresAt)) {
+      _poll?.cancel();
+      if (mounted) setState(() => _error = 'El código venció. Genera otro.');
+      return;
+    }
+    try {
+      await app.refreshDevices();
+    } on ApiException {
+      return;
+    }
+    if (mounted && app.isWatchLinked(p.deviceId)) {
+      _poll?.cancel();
+      Navigator.pop(context, true);
+    }
+  }
+
+  @override
+  void dispose() {
+    _poll?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = _pairing;
+    return AlertDialog(
+      title: const Text('Vincular reloj', style: T.h2),
+      content: Column(mainAxisSize: MainAxisSize.min, children: [
+        if (_error != null)
+          Text(_error!, style: T.muted, textAlign: TextAlign.center)
+        else if (p == null)
+          const Padding(padding: EdgeInsets.all(24), child: CircularProgressIndicator())
+        else ...[
+          const Text('Abre FitPulse en el reloj y escribe este código:', style: T.muted, textAlign: TextAlign.center),
+          gap(16),
+          Text(
+            '${p.code.substring(0, 3)} ${p.code.substring(3)}',
+            style: const TextStyle(fontSize: 34, fontWeight: FontWeight.w800, letterSpacing: 4, color: FP.ink, fontFeatures: [FontFeature.tabularFigures()]),
+          ),
+          gap(12),
+          Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+            const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)),
+            hgap(8),
+            const Text('Esperando al reloj · vence en 10 min', style: T.small),
+          ]),
+        ],
+      ]),
+      actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cerrar')),
+      ],
+    );
+  }
 }

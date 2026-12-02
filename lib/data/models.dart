@@ -466,3 +466,16 @@ class ActivitySummary {
   final List<double> restingTrend;
   final List<double> hrToday;
 }
+
+
+/// Vinculación del reloj Wear OS: el teléfono muestra el código y el reloj lo
+/// canjea en la API por su propio token de dispositivo.
+class WatchPairing {
+  const WatchPairing({required this.deviceId, required this.code, required this.expiresAt});
+
+  static const deviceName = 'Reloj Wear OS';
+
+  final String deviceId;
+  final String code;
+  final DateTime expiresAt;
+}

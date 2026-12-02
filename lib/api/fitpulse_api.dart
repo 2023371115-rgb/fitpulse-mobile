@@ -57,6 +57,9 @@ class FitPulseApi {
   Future<Json> registerDevice({required String name, String type = 'wearable'}) async =>
       (await client.post('/devices', {'name': name, 'type': type})) as Json;
 
+  /// Código de 6 dígitos (vence en 10 min) que se escribe en el reloj Wear OS.
+  Future<Json> pairingCode(String deviceId) async => (await client.post('/devices/$deviceId/pairing-code', {})) as Json;
+
   Future<void> setDeviceStatus(String id, String status) => client.patch('/devices/$id/status', {'status': status});
 
   /// Envía una lectura de sensores del wearable (pasos nuevos, ritmo, batería).
