@@ -389,6 +389,14 @@ class AppState extends ChangeNotifier {
 
   Future<void> refreshNotices() => _refresh();
 
+  Future<void> refreshDevices() => _refresh(devices: true, notices: false);
+
+  /// Código para vincular el reloj Wear OS desde el teléfono.
+  Future<WatchPairing> watchPairing() => _repo.watchPairing();
+
+  /// true cuando el reloj ya canjeó el código (la API lo marca como vinculado).
+  bool isWatchLinked(String deviceId) => devices.any((d) => d.id == deviceId && d.connected);
+
   Future<void> markAllRead() async {
     await _repo.markAllRead();
     for (final n in notices) {

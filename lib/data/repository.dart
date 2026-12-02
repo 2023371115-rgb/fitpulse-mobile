@@ -43,6 +43,10 @@ abstract class FitPulseRepository {
 
   Future<List<Device>> devices();
   Future<Device> registerDevice(FoundDevice found);
+
+  /// Prepara la vinculación del reloj Wear OS: lo crea en la cuenta (o reusa
+  /// uno que no esté vinculado) y devuelve el código que se escribe en el reloj.
+  Future<WatchPairing> watchPairing();
   /// [notify] en false: sincronización automática, sin aviso de "dispositivo sincronizado".
   Future<void> sendReading(Device device, WearableReading reading, {bool notify = true});
   Future<void> setDeviceConnected(Device device, bool connected);
@@ -154,6 +158,19 @@ class ApiRepository implements FitPulseRepository {
   Future<Device> registerDevice(FoundDevice found) async {
     final d = await api.registerDevice(name: found.name, type: found.kind == DeviceKind.phone ? 'phone' : 'wearable');
     return Device.fromJson(d);
+  }
+
+  @override
+  Future<WatchPairing> watchPairing() async {
+    final list = await api.devices();
+    final idle = list.where((j) => j['name'] == WatchPairing.deviceName && j['status'] != 'linked').firstOrNull;
+    final id = (idle ?? await api.registerDevice(name: WatchPairing.deviceName, type: 'wearable'))['id'].toString();
+    final r = await api.pairingCode(id);
+    return WatchPairing(
+      deviceId: id,
+      code: r['code'].toString(),
+      expiresAt: DateTime.tryParse('${r['expiresAt']}')?.toLocal() ?? DateTime.now().add(const Duration(minutes: 10)),
+    );
   }
 
   @override
@@ -393,6 +410,13 @@ class DemoRepository implements FitPulseRepository {
 
   @override
   Future<List<Device>> devices() => _later(List.of(_devices));
+
+  @override
+  Future<WatchPairing> watchPairing() async => WatchPairing(
+        deviceId: 'demo-watch',
+        code: (100000 + Random().nextInt(900000)).toString(),
+        expiresAt: DateTime.now().add(const Duration(minutes: 10)),
+      );
 
   @override
   Future<Device> registerDevice(FoundDevice f) {
