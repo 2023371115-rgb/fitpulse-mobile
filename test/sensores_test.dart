@@ -109,6 +109,23 @@ void main() {
     });
   });
 
+  group('pasos en tiempo real', () {
+    test('cada evento del podómetro llega a la app', () async {
+      final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockStreamHandler(
+        const EventChannel('fitpulse/steps'),
+        MockStreamHandler.inline(onListen: (args, sink) {
+          for (final n in [0, 3, 7, 12]) {
+            sink.success(n);
+          }
+          sink.endOfStream();
+        }),
+      );
+      expect(await PhoneSensors.pendingSteps().toList(), [0, 3, 7, 12]);
+      messenger.setMockStreamHandler(const EventChannel('fitpulse/steps'), null);
+    });
+  });
+
   group('SystemNotifier', () {
     test('manda id, título y texto al código nativo', () async {
       Object? args;

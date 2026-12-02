@@ -13,6 +13,17 @@ class PhoneSensors {
   PhoneSensors._();
 
   static const _channel = MethodChannel('fitpulse/sensors');
+  static const _steps = EventChannel('fitpulse/steps');
+
+  /// Pasos contados por el podómetro que todavía no se envían a la API, en
+  /// tiempo real (un evento por cada paso). Vacío fuera de Android.
+  static Stream<int> pendingSteps() {
+    if (!supported) return const Stream.empty();
+    return _steps
+        .receiveBroadcastStream()
+        .map((v) => (v as num).toInt())
+        .handleError((Object _) {}, test: (e) => e is MissingPluginException || e is PlatformException);
+  }
 
   static bool get supported => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 

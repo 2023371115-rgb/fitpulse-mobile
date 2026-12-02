@@ -32,6 +32,9 @@ class SensorBridge(private val context: Context) : SensorEventListener {
     private val prefs = context.getSharedPreferences("fitpulse_sensors", Context.MODE_PRIVATE)
 
     private var stepCounter: Float? = null
+
+    /** Se llama con los pasos aún no enviados cada vez que el podómetro cuenta un paso. */
+    var onPendingSteps: ((Int) -> Unit)? = null
     private var heartRate: Int? = null
     private var heartRateAt = 0L
 
@@ -85,7 +88,10 @@ class SensorBridge(private val context: Context) : SensorEventListener {
 
     override fun onSensorChanged(event: SensorEvent) {
         when (event.sensor.type) {
-            Sensor.TYPE_STEP_COUNTER -> stepCounter = event.values[0]
+            Sensor.TYPE_STEP_COUNTER -> {
+                stepCounter = event.values[0]
+                onPendingSteps?.invoke(pendingSteps())
+            }
             Sensor.TYPE_HEART_RATE -> {
                 val bpm = event.values[0].toInt()
                 // El sensor manda 0 mientras no detecta pulso.
@@ -107,6 +113,17 @@ class SensorBridge(private val context: Context) : SensorEventListener {
     }
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+
+    /** Pasos contados desde la última lectura enviada (sin moverla). */
+    fun pendingSteps(): Int {
+        val current = stepCounter?.toLong() ?: return 0
+        val last = prefs.getLong("last_step_counter", -1L)
+        return when {
+            last < 0L -> 0
+            current < last -> current.coerceAtMost(100000L).toInt()
+            else -> (current - last).coerceAtMost(100000L).toInt()
+        }
+    }
 
     /**
      * Lectura actual. Solo incluye los valores que de verdad se midieron:

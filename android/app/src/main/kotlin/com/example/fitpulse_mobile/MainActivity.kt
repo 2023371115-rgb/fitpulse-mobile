@@ -3,6 +3,7 @@ package com.example.fitpulse_mobile
 import android.os.Build
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
@@ -49,6 +50,18 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+
+        // Pasos en tiempo real para la pantalla de inicio (lib/wearable/phone_sensors.dart).
+        EventChannel(messenger, "fitpulse/steps").setStreamHandler(object : EventChannel.StreamHandler {
+            override fun onListen(arguments: Any?, events: EventChannel.EventSink) {
+                sensors.onPendingSteps = { steps -> runOnUiThread { events.success(steps) } }
+                events.success(sensors.pendingSteps())
+            }
+
+            override fun onCancel(arguments: Any?) {
+                sensors.onPendingSteps = null
+            }
+        })
 
         // Notificaciones del sistema (lib/services/system_notifier.dart).
         MethodChannel(messenger, "fitpulse/notify").setMethodCallHandler { call, result ->

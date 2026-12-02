@@ -80,10 +80,12 @@ class AppState extends ChangeNotifier {
   bool allowAnonymousStats = true;
 
   // Atajos usados por las pantallas
-  int get todaySteps => summary.todaySteps;
-  int get todayCalories => summary.todayKcal;
-  double get todayKm => summary.todayKm;
-  int get activeMinutes => summary.activeMinutes;
+  // Lo que ya está en el servidor + los pasos que el podómetro contó desde el
+  // último envío (se ven en tiempo real; se envían cada 2 min).
+  int get todaySteps => summary.todaySteps + livePendingSteps;
+  int get todayCalories => summary.todayKcal + (livePendingSteps * (user.weightKg ?? 70) * 0.0005).round();
+  double get todayKm => summary.todayKm + livePendingSteps * ((user.heightCm ?? 0) > 0 ? user.heightCm! * 0.415 / 100 : 0.75) / 1000;
+  int get activeMinutes => summary.activeMinutes + (livePendingSteps / 100).round();
   int? get heartRate => summary.heartRate;
   Device? get mainDevice => devices.isEmpty ? null : devices.first;
   Session? get lastSession => sessions.isEmpty ? null : sessions.first;
@@ -429,6 +431,8 @@ class AppState extends ChangeNotifier {
       final reading = await wearable.read(d);
       if (skipIfNoSteps && reading.steps == 0) return 0;
       await _repo.sendReading(d, reading, notify: !automatic);
+      // Esos pasos ya van en el resumen del servidor.
+      if (d.kind == DeviceKind.phone) livePendingSteps = 0;
       d
         ..battery = reading.battery
         ..connected = true
@@ -480,6 +484,10 @@ class AppState extends ChangeNotifier {
 
   Timer? _autoSync;
   AppLifecycleListener? _lifecycle;
+  StreamSubscription<int>? _liveSteps;
+
+  /// Pasos contados por el teléfono que todavía no llegan al servidor.
+  int livePendingSteps = 0;
 
   bool get autoSyncActive => _autoSync != null;
 
@@ -492,6 +500,11 @@ class AppState extends ChangeNotifier {
       _autoSync = Timer.periodic(autoSyncEvery, (_) => unawaited(_autoSyncTick()));
       // Al volver a abrir la app se mandan de inmediato los pasos acumulados.
       _lifecycle = AppLifecycleListener(onResume: () => unawaited(_autoSyncTick()));
+      _liveSteps = PhoneSensors.pendingSteps().listen((n) {
+        if (n == livePendingSteps) return;
+        livePendingSteps = n;
+        notifyListeners();
+      });
       unawaited(_autoSyncTick());
     } else if (!want && _autoSync != null) {
       _stopAutoSync();
@@ -503,6 +516,9 @@ class AppState extends ChangeNotifier {
     _autoSync = null;
     _lifecycle?.dispose();
     _lifecycle = null;
+    _liveSteps?.cancel();
+    _liveSteps = null;
+    livePendingSteps = 0;
   }
 
   Future<void> _autoSyncTick() async {
